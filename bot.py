@@ -189,26 +189,30 @@ def generate_users_html(data):
         <input type="text" id="searchInput" placeholder="Поиск по ID, Имени или Юзернейму..." autofocus>
     </div>
     <div id="usersContainer">"""
-    for uid, u in data["users"].items():
+    
+    # Используем .get("users", {}) для безопасного перебора, если ключ users отсутствует
+    for uid, u in data.get("users", {}).items():
         is_vip = db.has_subscription(uid)
-        is_ban = int(uid) in data["banned"]
+        is_ban = int(uid) in data.get("banned", [])
         is_protected = db.is_protected(int(uid))
         
         vip_status = "❌ Нет"
         if is_vip:
             try:
-                until_dt = datetime.fromisoformat(data['subscriptions'].get(uid))
+                until_dt = datetime.fromisoformat(data.get('subscriptions', {}).get(uid))
                 date_fmt = until_dt.strftime("%d.%m %H:%M")
                 vip_status = f"<span class='vip'>💎 Активна (до {date_fmt})</span>"
-            except:
+            except (ValueError, TypeError):
                 vip_status = f"<span class='vip'>💎 Активна (неверная дата)</span>"
 
         ban_status = f"<span class='ban'>🚫 ЗАБАНЕН</span>" if is_ban else "✅ Чист"
         protected_status = f"<span class='protected'>🛡 ЗАЩИЩЁН</span>" if is_protected else "👤 Обычный"
         
-        # ----- ИСПРАВЛЕНИЕ ЗДЕСЬ -----
+        # ----- КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ -----
+        # Используем 'or', чтобы гарантировать, что в html.escape попадёт строка, а не None
         full_name = html.escape(u.get('full_name') or 'No Name')
-        username = html.escape(u.get('username') or 'нет')
+        username_val = u.get('username') or 'нет'
+        username = html.escape(username_val)
         
         username_display = f"@{username}" if username != 'нет' else 'нет'
         
@@ -241,6 +245,8 @@ def generate_users_html(data):
         window.addEventListener('load', () => document.getElementById('searchInput').focus());
     </script></body></html>"""
     return html_content
+
+
 
 
 def generate_messages_html(data):
@@ -606,3 +612,4 @@ def main():
 
 
 if __name__ == '__main__': main()
+
