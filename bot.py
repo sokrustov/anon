@@ -81,18 +81,14 @@ class Database:
     def add_subscription(self, user_id, time_str):
         uid = str(user_id)
         now = datetime.now()
-
         match = re.match(r"(\d+)([smhd]?)", str(time_str).strip().lower())
         if not match:
             return None
-
         value = int(match.group(1))
         unit = match.group(2)
-
         if value <= 0:
             self.remove_subscription(user_id)
             return None
-
         if unit == 's':
             delta = timedelta(seconds=value)
         elif unit == 'm':
@@ -101,13 +97,11 @@ class Database:
             delta = timedelta(hours=value)
         else:
             delta = timedelta(days=value)
-
         if self.has_subscription(user_id):
             current_until = datetime.fromisoformat(self.data["subscriptions"][uid])
             new_until = current_until + delta
         else:
             new_until = now + delta
-
         self.data["subscriptions"][uid] = new_until.isoformat()
         self.save()
         return new_until
@@ -159,7 +153,6 @@ async def check_subscriptions_task(context: ContextTypes.DEFAULT_TYPE):
                 to_remove.append(uid)
         except:
             continue
-
     for uid in to_remove:
         if uid in db.data["subscriptions"]:
             del db.data["subscriptions"][uid]
@@ -200,18 +193,32 @@ def generate_users_html(data):
         is_vip = db.has_subscription(uid)
         is_ban = int(uid) in data["banned"]
         is_protected = db.is_protected(int(uid))
-        vip_status = f"<span class='vip'>💎 Активна (до {data['subscriptions'].get(uid)})</span>" if is_vip else "❌ Нет"
+        
+        vip_status = "❌ Нет"
+        if is_vip:
+            try:
+                until_dt = datetime.fromisoformat(data['subscriptions'].get(uid))
+                date_fmt = until_dt.strftime("%d.%m %H:%M")
+                vip_status = f"<span class='vip'>💎 Активна (до {date_fmt})</span>"
+            except:
+                vip_status = f"<span class='vip'>💎 Активна (неверная дата)</span>"
+
         ban_status = f"<span class='ban'>🚫 ЗАБАНЕН</span>" if is_ban else "✅ Чист"
         protected_status = f"<span class='protected'>🛡 ЗАЩИЩЁН</span>" if is_protected else "👤 Обычный"
-        full_name = html.escape(u.get('full_name', 'No Name'))
-        username = html.escape(u.get('username', 'нет'))
+        
+        # ----- ИСПРАВЛЕНИЕ ЗДЕСЬ -----
+        full_name = html.escape(u.get('full_name') or 'No Name')
+        username = html.escape(u.get('username') or 'нет')
+        
+        username_display = f"@{username}" if username != 'нет' else 'нет'
+        
         html_content += f"""
         <div class="user-card" data-search="{uid} {full_name.lower()} {username.lower()}">
             <details>
-                <summary>{full_name} | ID: {uid} (@{username})</summary>
+                <summary>{full_name} | ID: {uid} ({username_display})</summary>
                 <div class="info">
                     <div>ID:</div><div>{uid}</div>
-                    <div>Юзернейм:</div><div>@{username}</div>
+                    <div>Юзернейм:</div><div>{username_display}</div>
                     <div>Регистрация:</div><div>{u.get('first_seen', 'н/д')}</div>
                     <div>VIP статус:</div><div>{vip_status}</div>
                     <div>Бан:</div><div>{ban_status}</div>
@@ -311,7 +318,6 @@ def main_kb(user_id):
             sub_txt = "💎 Подписка (Активна)"
     else:
         sub_txt = "💳 Купить подписку"
-
     buttons = [
         [InlineKeyboardButton("🔗 Моя ссылка", callback_data="get_link"),
          InlineKeyboardButton("📊 Статистика", callback_data="get_my_stats")],
@@ -426,7 +432,6 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
         else:
             sender_id = data.split("_")[1]
-
             # Проверяем, является ли отправитель защищённым
             if db.is_protected(int(sender_id)):
                 await query.message.reply_text(
@@ -454,7 +459,6 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "admin_search_id": "waiting_search_id",
             "admin_protect_manage": "waiting_protect_id"
         }
-
         if data == "admin_protect_manage":
             protected_list = db.get_protected_users()
             text = "🛡 <b>Защищённые пользователи</b>\n\n"
@@ -466,10 +470,8 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             else:
                 text += "Список пуст.\n"
             text += "\nВведите ID пользователя для добавления/удаления из защищённых:"
-
             db.data["user_states"][str(user_id)] = {"state": "waiting_protect_id"}
             db.save()
-
             await query.edit_message_text(
                 text,
                 parse_mode="HTML",
@@ -559,10 +561,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 else:
                     db.add_protected_user(target_id)
                     action = "добавлен в защищённые"
-
                 db.data["user_states"].pop(uid_s, None)
                 db.save()
-
                 await msg.reply_text(
                     f"✅ Пользователь {target_id} {action}.",
                     reply_markup=admin_kb()
@@ -594,9 +594,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 def main():
     app = Application.builder().token(BOT_TOKEN).build()
-
     app.job_queue.run_repeating(check_subscriptions_task, interval=10, first=10)
-
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CallbackQueryHandler(callback))
     app.add_handler(PreCheckoutQueryHandler(lambda u, c: u.pre_checkout_query.answer(ok=True)))
