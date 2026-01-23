@@ -36,7 +36,7 @@ class Database:
             try:
                 with open(self.filename, 'r', encoding='utf-8') as f:
                     data = json.load(f)
-                    for key in ["messages", "banned", "protected_users"]:  # Добавлено protected_users
+                    for key in ["messages", "banned", "protected_users"]:
                         if key not in data: data[key] = []
                     for key in ["users", "subscriptions", "user_states"]:
                         if key not in data: data[key] = {}
@@ -53,7 +53,7 @@ class Database:
             "messages": [],
             "banned": [],
             "subscriptions": {},
-            "protected_users": [],  # Новое поле
+            "protected_users": [],
             "statistics": {"total_messages": 0, "total_users": 0}
         }
 
@@ -112,13 +112,10 @@ class Database:
         un = u.get("username")
         return f"(@{un})" if un else "(без юзера)"
 
-    # Новые методы для работы с защищёнными пользователями
     def is_protected(self, user_id):
-        """Проверяет, является ли пользователь защищённым"""
         return int(user_id) in self.data["protected_users"]
 
     def add_protected_user(self, user_id):
-        """Добавляет пользователя в защищённые"""
         uid = int(user_id)
         if uid not in self.data["protected_users"]:
             self.data["protected_users"].append(uid)
@@ -127,7 +124,6 @@ class Database:
         return False
 
     def remove_protected_user(self, user_id):
-        """Удаляет пользователя из защищённых"""
         uid = int(user_id)
         if uid in self.data["protected_users"]:
             self.data["protected_users"].remove(uid)
@@ -136,7 +132,6 @@ class Database:
         return False
 
     def get_protected_users(self):
-        """Возвращает список защищённых пользователей"""
         return self.data["protected_users"]
 
 
@@ -157,7 +152,6 @@ async def check_subscriptions_task(context: ContextTypes.DEFAULT_TYPE):
         if uid in db.data["subscriptions"]:
             del db.data["subscriptions"][uid]
             try:
-                # Добавлена кнопка продления в уведомление об истечении
                 kb = InlineKeyboardMarkup([[InlineKeyboardButton("💳 Продлить VIP", callback_data="sub_menu")]])
                 await context.bot.send_message(
                     chat_id=int(uid),
@@ -189,13 +183,10 @@ def generate_users_html(data):
         <input type="text" id="searchInput" placeholder="Поиск по ID, Имени или Юзернейму..." autofocus>
     </div>
     <div id="usersContainer">"""
-    
-    # Используем .get("users", {}) для безопасного перебора, если ключ users отсутствует
     for uid, u in data.get("users", {}).items():
         is_vip = db.has_subscription(uid)
         is_ban = int(uid) in data.get("banned", [])
         is_protected = db.is_protected(int(uid))
-        
         vip_status = "❌ Нет"
         if is_vip:
             try:
@@ -204,18 +195,12 @@ def generate_users_html(data):
                 vip_status = f"<span class='vip'>💎 Активна (до {date_fmt})</span>"
             except (ValueError, TypeError):
                 vip_status = f"<span class='vip'>💎 Активна (неверная дата)</span>"
-
         ban_status = f"<span class='ban'>🚫 ЗАБАНЕН</span>" if is_ban else "✅ Чист"
         protected_status = f"<span class='protected'>🛡 ЗАЩИЩЁН</span>" if is_protected else "👤 Обычный"
-        
-        # ----- КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ -----
-        # Используем 'or', чтобы гарантировать, что в html.escape попадёт строка, а не None
         full_name = html.escape(u.get('full_name') or 'No Name')
         username_val = u.get('username') or 'нет'
         username = html.escape(username_val)
-        
         username_display = f"@{username}" if username != 'нет' else 'нет'
-        
         html_content += f"""
         <div class="user-card" data-search="{uid} {full_name.lower()} {username.lower()}">
             <details>
@@ -245,8 +230,6 @@ def generate_users_html(data):
         window.addEventListener('load', () => document.getElementById('searchInput').focus());
     </script></body></html>"""
     return html_content
-
-
 
 
 def generate_messages_html(data):
@@ -340,7 +323,7 @@ def admin_kb():
         [InlineKeyboardButton("📢 Рассылка", callback_data="admin_broadcast"),
          InlineKeyboardButton("🚫 Бан/Разбан", callback_data="admin_ban_manage")],
         [InlineKeyboardButton("🎁 Изменить VIP", callback_data="admin_give_sub"),
-         InlineKeyboardButton("🛡 Защита юзеров", callback_data="admin_protect_manage")],  # Новая кнопка
+         InlineKeyboardButton("🛡 Защита юзеров", callback_data="admin_protect_manage")],
         [InlineKeyboardButton("👥 Пользователи", callback_data="admin_users_html"),
          InlineKeyboardButton("🔍 Поиск по ID", callback_data="admin_search_id")],
         [InlineKeyboardButton("📜 Все сообщения", callback_data="admin_messages_html")],
@@ -428,6 +411,15 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                      InlineKeyboardButton(f"💳 Рубли ({RUB_PRICE}₽)", callback_data="buy_rub")],
                     [InlineKeyboardButton("⬅️ Назад", callback_data="back_to_main")]
                 ]), parse_mode="HTML")
+    # <--- ИЗМЕНЕНИЕ: Добавлен обработчик для кнопки "Ответить"
+    elif data.startswith("reply_"):
+        original_sender_id = data.split("_")[1]
+        db.data["user_states"][str(user_id)] = {"state": "waiting_anon_reply", "target_id": original_sender_id}
+        db.save()
+        await query.edit_message_text(
+            "✍️ Введите ваш ответ (текст или медиа).\nОн будет отправлен анонимно.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("❌ Отмена", callback_data="back_to_main")]])
+        )
     elif data.startswith("reveal_"):
         if not db.has_subscription(user_id):
             await query.message.reply_text(
@@ -438,7 +430,6 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
         else:
             sender_id = data.split("_")[1]
-            # Проверяем, является ли отправитель защищённым
             if db.is_protected(int(sender_id)):
                 await query.message.reply_text(
                     "🔒 <b>Этот пользователь защищён.</b>\nАвтор сообщения не может быть раскрыт.",
@@ -456,7 +447,7 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "admin_ban_manage": "🚫 Введите ID пользователя для Бана/Разбана:",
             "admin_give_sub": "🎁 Введите в формате ID:ВРЕМЯ\n(Например 12345:10s, 12345:5m, 12345:2h, 12345:7d).\nЧтобы забрать - поставьте 0.",
             "admin_search_id": "🔍 Введите ID пользователя, чью историю сообщений хотите увидеть:",
-            "admin_protect_manage": ""  # Будет заполнено отдельно
+            "admin_protect_manage": ""
         }
         state_map = {
             "admin_broadcast": "waiting_broadcast",
@@ -558,7 +549,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 return await msg.reply_text(f"✅ Пользователь {tid}: {txt}", reply_markup=admin_kb())
             except:
                 return await msg.reply_text("Ошибка. Введите числовой ID.")
-        elif state == "waiting_protect_id":  # Новая обработка
+        elif state == "waiting_protect_id":
             try:
                 target_id = int(msg.text)
                 if db.is_protected(target_id):
@@ -575,10 +566,17 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
             except:
                 await msg.reply_text("❌ Ошибка. Введите числовой ID пользователя.")
+
     if state == "waiting_anon":
         target_id = state_data["target_id"]
         try:
-            kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔍 Кто это?", callback_data=f"reveal_{user.id}")]])
+            # <--- ИЗМЕНЕНИЕ: Добавлена кнопка "Ответить" к исходному сообщению
+            kb = InlineKeyboardMarkup([
+                [
+                    InlineKeyboardButton("💬 Ответить", callback_data=f"reply_{user.id}"),
+                    InlineKeyboardButton("🔍 Кто это?", callback_data=f"reveal_{user.id}")
+                ]
+            ])
             if msg.text:
                 await context.bot.send_message(target_id, f"✉️ <b>Новое анонимное сообщение!</b>\n\n{msg.text}",
                                                reply_markup=kb, parse_mode="HTML")
@@ -597,6 +595,36 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except:
             await msg.reply_text("❌ Не удалось доставить сообщение. Возможно, пользователь заблокировал бота.")
 
+    # <--- ИЗМЕНЕНИЕ: Добавлен новый блок для обработки анонимных ответов
+    elif state == "waiting_anon_reply":
+        target_id = state_data["target_id"]
+        try:
+            kb = InlineKeyboardMarkup([
+                [
+                    InlineKeyboardButton("💬 Ответить", callback_data=f"reply_{user.id}"),
+                    InlineKeyboardButton("🔍 Кто это?", callback_data=f"reveal_{user.id}")
+                ]
+            ])
+            caption = "✉️ <b>Вам пришел анонимный ответ!</b>"
+            if msg.text:
+                await context.bot.send_message(target_id, f"{caption}\n\n{msg.text}",
+                                               reply_markup=kb, parse_mode="HTML")
+            else:
+                await context.bot.copy_message(target_id, user.id, msg.message_id,
+                                               caption=caption, reply_markup=kb,
+                                               parse_mode="HTML")
+            db.data["messages"].append({"from": user.id, "to": target_id, "date": datetime.now().isoformat(),
+                                        "content": msg.text or "[Медиа]"})
+            db.data["users"][uid_s]["messages_sent"] += 1
+            if str(target_id) in db.data["users"]:
+                db.data["users"][str(target_id)]["messages_received"] += 1
+            db.data["user_states"].pop(uid_s, None)
+            db.save()
+            await msg.reply_text("✅ Ваш ответ успешно доставлен!", reply_markup=main_kb(user.id))
+        except Exception as e:
+            logger.error(f"Failed to send reply to {target_id}: {e}")
+            await msg.reply_text("❌ Не удалось доставить ответ. Возможно, пользователь заблокировал бота.")
+
 
 def main():
     app = Application.builder().token(BOT_TOKEN).build()
@@ -612,4 +640,3 @@ def main():
 
 
 if __name__ == '__main__': main()
-
